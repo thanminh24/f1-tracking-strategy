@@ -1,7 +1,7 @@
 """Native SignalR Core WebSocket client for livetiming.formula1.com/signalrcore.
 
-No authentication required — only AWSALBCORS cookie from OPTIONS pre-flight.
-Verified: negotiate returns HTTP 200 + connectionToken without F1TV credentials.
+Works without an account, but Formula 1 then leaves out car telemetry, car
+positions and the title forecast (CarData.z, Position.z, ChampionshipPrediction).
 
 Protocol:
   OPTIONS /signalrcore/negotiate → 405 but sets AWSALBCORS cookie

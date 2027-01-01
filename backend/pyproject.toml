@@ -3,9 +3,9 @@ name = "f1-strategy"
 version = "0.1.0"
 description = "Local-first F1 viewer: archive, replay engine, telemetry dashboard, RL strategy predictions"
 readme = "README.md"
-license = { text = "MIT" }
+license = { text = "AGPL-3.0-only" }
 authors = [
-    { name = "Than Minh", email = "minhthan189@gmail.com" }
+    { name = "Than Minh" }
 ]
 requires-python = ">=3.12"
 dependencies = [
