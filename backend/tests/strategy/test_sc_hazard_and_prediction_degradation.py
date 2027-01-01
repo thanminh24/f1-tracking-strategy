@@ -1,5 +1,7 @@
 """SC hazard math + prediction-service degraded paths (no archive needed)."""
 
+from datetime import UTC, datetime
+
 import numpy as np
 import pandas as pd
 
@@ -65,6 +67,10 @@ def test_prediction_artifact_key_uses_archive_metadata(monkeypatch):
 
 def test_prediction_artifact_key_uses_live_schedule_fallback(monkeypatch):
     monkeypatch.setattr(
+        "f1_strategy.strategy.prediction_service._latest_available_calibration",
+        lambda _season, _circuit: None,
+    )
+    monkeypatch.setattr(
         "f1_strategy.strategy.prediction_service.queries.get_session_meta",
         lambda _session_key: pd.DataFrame(columns=["year", "circuit"]),
     )
@@ -81,7 +87,7 @@ def test_prediction_artifact_key_uses_live_schedule_fallback(monkeypatch):
         ),
     )
 
-    assert resolve_prediction_artifact_key("live") == (2025, "Barcelona")
+    assert resolve_prediction_artifact_key("live") == (datetime.now(UTC).year, "Catalunya")
 
 
 def test_prediction_artifact_key_uses_latest_same_circuit_live_artifact(tmp_path, monkeypatch):

@@ -3,6 +3,7 @@ API layer converts to Pydantic at the boundary."""
 
 from pathlib import Path
 
+import duckdb
 import pandas as pd
 
 from f1_strategy.archive.db import query_df
@@ -75,7 +76,11 @@ def list_events(year: int) -> pd.DataFrame:
 
 
 def get_session_meta(session_key: str) -> pd.DataFrame:
-    return query_df("SELECT * FROM sessions WHERE session_key = ?", [session_key])
+    """Return the session row, or an empty frame when the archive is still empty."""
+    try:
+        return query_df("SELECT * FROM sessions WHERE session_key = ?", [session_key])
+    except duckdb.CatalogException:
+        return pd.DataFrame(columns=["session_key", "year", "circuit"])
 
 
 def get_laps(session_key: str) -> pd.DataFrame:

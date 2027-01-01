@@ -11,9 +11,10 @@ from datetime import UTC, datetime
 
 import fastf1
 import pandas as pd
-from fastf1.exceptions import RateLimitExceededError
+from fastf1.exceptions import DataNotLoadedError, RateLimitExceededError
 
 from f1_strategy.config import get_settings
+from f1_strategy.ingestion import openf1_source
 from f1_strategy.ingestion.extractors.laps import extract_laps
 from f1_strategy.ingestion.extractors.pit_stops import extract_pit_stops
 from f1_strategy.ingestion.extractors.session_extras import (
@@ -79,18 +80,10 @@ def ingest_session(
     root = get_settings().scratch_parquet_dir if dest == "scratch" else None
     try:
         session = fastf1.get_session(year, round_num, code)
-        session.load(laps=True, telemetry=False, weather=True, messages=True)
-
-        laps_df = extract_laps(session, session_key)
-        entities = {
-            "laps": laps_df,
-            "stints": extract_stints(laps_df),
-            "pit_stops": extract_pit_stops(laps_df),
-            "weather": extract_weather(session, session_key),
-            "race_control": extract_race_control(session, session_key),
-            "results": extract_results(session, session_key),
-            "sessions": _session_meta_df(session, session_key, year, round_num, code),
-        }
+        entities = _load_entities(session, session_key)
+        entities["sessions"] = _session_meta_df(
+            session, session_key, year, round_num, code, _total_laps(entities)
+        )
         if dest == "archive":
             # evict the scratch copy BEFORE archive writes: a partial write must
             # never coexist with scratch partitions or the unioned views would
@@ -112,7 +105,34 @@ def ingest_session(
     return result
 
 
-def _session_meta_df(session, session_key: str, year: int, round_num: int, code: str):
+def _load_entities(session, session_key: str) -> dict[str, pd.DataFrame]:
+    """Read a session from FastF1, or from OpenF1 when Formula 1 refuses it."""
+    try:
+        session.load(laps=True, telemetry=False, weather=True, messages=True)
+        laps = extract_laps(session, session_key)
+    except RateLimitExceededError:
+        raise
+    except Exception as exc:
+        log.warning("FastF1 has no laps for %s (%s), using OpenF1", session_key, exc)
+        return openf1_source.fetch_entities(session_key, session.date)
+    return {
+        "laps": laps,
+        "stints": extract_stints(laps),
+        "pit_stops": extract_pit_stops(laps),
+        "weather": extract_weather(session, session_key),
+        "race_control": extract_race_control(session, session_key),
+        "results": extract_results(session, session_key),
+    }
+
+
+def _total_laps(entities: dict[str, pd.DataFrame]) -> int | None:
+    laps = entities["laps"]
+    return None if laps.empty else int(laps["lap_number"].max())
+
+
+def _session_meta_df(
+    session, session_key: str, year: int, round_num: int, code: str, total_laps: int | None
+):
     ev = session.event
     return pd.DataFrame(
         [
@@ -125,10 +145,18 @@ def _session_meta_df(session, session_key: str, year: int, round_num: int, code:
                 "circuit": str(ev["Location"]),
                 "country": str(ev["Country"]),
                 "date_utc": pd.to_datetime(session.date),
-                "total_laps": int(session.total_laps) if session.total_laps else None,
+                "total_laps": _planned_laps(session) or total_laps,
             }
         ]
     )
+
+
+def _planned_laps(session) -> int | None:
+    """Return the planned race length, which is missing when FastF1 has no data."""
+    try:
+        return int(session.total_laps) if session.total_laps else None
+    except DataNotLoadedError:
+        return None
 
 
 def iter_past_sessions(year: int):
