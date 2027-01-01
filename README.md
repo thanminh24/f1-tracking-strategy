@@ -39,6 +39,7 @@ make calibrate-all                            # measure the circuits
 make dev       # page on http://localhost:3000, server on http://localhost:8000
 make test
 make lint
+make check    # tests, page build and page checks together
 ```
 
 `docker compose up --build` starts a smaller version with live timing only. The list of server addresses is at http://localhost:8000/docs.

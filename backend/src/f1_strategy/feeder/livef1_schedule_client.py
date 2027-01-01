@@ -13,7 +13,7 @@ for accurate detection which correctly handles GmtOffset.
 
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from functools import partial
 
@@ -193,7 +193,7 @@ def _fetch_year_sync(year: int) -> list[ScheduledSession]:
                 session_type=row.get("session_name"),
                 date_start=raw_start,
                 date_end=raw_end,
-                status="unknown",  # resolved in get_schedule()
+                status="unknown",  # resolved in _select_window()
             ))
 
     results.sort(key=lambda s: s.date_start or datetime.min.replace(tzinfo=UTC))
@@ -219,6 +219,32 @@ async def _load_year(year: int) -> list[ScheduledSession]:
         return sessions
 
 
+def _resolve_status(session: ScheduledSession, now: datetime) -> str:
+    """Return whether the session is upcoming, recent or active at ``now``."""
+    if session.date_start and session.date_start > now:
+        return "upcoming"
+    if session.date_end and session.date_end < now:
+        return "recent"
+    return "active"
+
+
+def _select_window(
+    sessions: list[ScheduledSession], now: datetime, back: datetime, fwd: datetime
+) -> list[ScheduledSession]:
+    """Return copies of the sessions between ``back`` and ``fwd`` with their status."""
+    selected: list[ScheduledSession] = []
+    for session in sessions:
+        start, end = session.date_start, session.date_end
+        if start is None and end is None:
+            continue
+        if start is not None and start > fwd:
+            continue
+        if end is not None and end < back:
+            continue
+        selected.append(replace(session, status=_resolve_status(session, now)))
+    return selected
+
+
 async def get_schedule(window_back_h: int = 4, window_fwd_h: int = 48) -> list[ScheduledSession]:
     """Return sessions in the window [now - back_h, now + fwd_h] with resolved status.
 
@@ -236,36 +262,7 @@ async def get_schedule(window_back_h: int = 4, window_fwd_h: int = 48) -> list[S
 
     all_sessions = await _load_year(year)
 
-    result: list[ScheduledSession] = []
-    for s in all_sessions:
-        ds = s.date_start
-        de = s.date_end
-
-        # Keep only sessions in the window
-        if ds is not None and ds > fwd:
-            continue
-        if de is not None and de < back:
-            continue
-        if ds is None and de is None:
-            continue
-
-        # Resolve status
-        if ds and ds > now:
-            status = "upcoming"
-        elif de and de < now:
-            status = "recent"
-        else:
-            status = "active"
-
-        result.append(ScheduledSession(
-            session_key=s.session_key,
-            circuit=s.circuit,
-            country=s.country,
-            session_type=s.session_type,
-            date_start=s.date_start,
-            date_end=s.date_end,
-            status=status,
-        ))
+    result = _select_window(all_sessions, now, back, fwd)
 
     # Merge livetiming probe — override status for matching session (corrects timezone bugs)
     if lt_session is not None:
@@ -298,34 +295,7 @@ def get_schedule_sync(window_back_h: int = 4, window_fwd_h: int = 48) -> list[Sc
         all_sessions = _fetch_year_sync(year)
         _CACHE[year] = (now, all_sessions)
 
-    result: list[ScheduledSession] = []
-    for s in all_sessions:
-        ds = s.date_start
-        de = s.date_end
-        if ds is not None and ds > fwd:
-            continue
-        if de is not None and de < back:
-            continue
-        if ds is None and de is None:
-            continue
-
-        if ds and ds > now:
-            status = "upcoming"
-        elif de and de < now:
-            status = "recent"
-        else:
-            status = "active"
-
-        result.append(ScheduledSession(
-            session_key=s.session_key,
-            circuit=s.circuit,
-            country=s.country,
-            session_type=s.session_type,
-            date_start=s.date_start,
-            date_end=s.date_end,
-            status=status,
-        ))
-    return result
+    return _select_window(all_sessions, now, back, fwd)
 
 
 def get_current_session_sync() -> ScheduledSession | None:

@@ -4,7 +4,7 @@
 UV := uv
 BACKEND := cd backend &&
 
-.PHONY: dev dev-backend dev-frontend start stop status test lint ingest ingest-backfill build-archive-db clean-scratch calibrate-all train-models train-ppo
+.PHONY: dev dev-backend dev-frontend start stop status test lint check ingest ingest-backfill build-archive-db clean-scratch calibrate-all train-models train-ppo
 
 start: ## background both servers, logs in ./logs/ (use stop to shut down)
 	./start.sh
@@ -41,6 +41,9 @@ test:
 
 lint:
 	$(BACKEND) $(UV) run ruff check .
+
+check: ## backend tests, page build, page lint and page tests
+	./scripts/check-checkpoint.sh
 
 # Usage: make ingest ARGS="--year 2024 --round 1"
 ingest:
