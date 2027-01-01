@@ -9,6 +9,7 @@ from functools import lru_cache
 import fastf1
 import pandas as pd
 
+from f1_strategy.archive import openf1_telemetry
 from f1_strategy.config import get_settings
 
 log = logging.getLogger(__name__)
@@ -49,6 +50,16 @@ def get_lap_telemetry(session_key: str, car_id: str, lap: int) -> pd.DataFrame:
     if cpath.exists():
         return pd.read_parquet(cpath)
 
+    try:
+        df = _fastf1_lap_telemetry(session_key, car_id, lap)
+    except Exception as exc:
+        log.warning("FastF1 has no telemetry for %s (%s), using OpenF1", session_key, exc)
+        df = openf1_telemetry.fetch_lap_telemetry(session_key, car_id, lap)
+    df.to_parquet(cpath, index=False)
+    return df
+
+
+def _fastf1_lap_telemetry(session_key: str, car_id: str, lap: int) -> pd.DataFrame:
     year, round_num, code = session_key.split("_")
     session = _load_session(int(year), int(round_num), code)
     lap_row = session.laps.pick_drivers(car_id).pick_laps(lap)
@@ -70,7 +81,7 @@ def get_lap_telemetry(session_key: str, car_id: str, lap: int) -> pd.DataFrame:
         tel = single.get_car_data().add_distance()
         distance_col = tel["Distance"].astype(float)
 
-    df = pd.DataFrame(
+    return pd.DataFrame(
         {
             "t_ms": (tel["Time"].dt.total_seconds() * 1000).round().astype("Int64"),
             "distance_m": distance_col,
@@ -82,8 +93,6 @@ def get_lap_telemetry(session_key: str, car_id: str, lap: int) -> pd.DataFrame:
             "drs": tel["DRS"].astype("Int64"),
         }
     ).reset_index(drop=True)
-    df.to_parquet(cpath, index=False)
-    return df
 
 
 def get_track_outline(session_key: str) -> pd.DataFrame:
@@ -96,8 +105,12 @@ def get_track_outline(session_key: str) -> pd.DataFrame:
         return pd.read_parquet(cpath)
 
     year, round_num, code = session_key.split("_")
-    session = _load_session(int(year), int(round_num), code)
-    df = _extract_outline_from_session(session)
+    try:
+        session = _load_session(int(year), int(round_num), code)
+        df = _extract_outline_from_session(session)
+    except Exception as exc:
+        log.warning("FastF1 has no positions for %s (%s), using OpenF1", session_key, exc)
+        df = openf1_telemetry.fetch_track_outline(session_key)
     df.to_parquet(cpath, index=False)
     return df
 

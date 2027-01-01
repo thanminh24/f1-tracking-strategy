@@ -75,8 +75,8 @@ def fetch_entities(
     """
     year, _, code = session_key.split("_")
     with httpx.Client(base_url=BASE_URL, timeout=TIMEOUT_S) as client:
-        number = _find_session(client, int(year), code, started_at)
-        raw = {name: _get(client, name, session_key=number) for name in TABLES}
+        number = find_session(client, int(year), code, started_at)
+        raw = {name: get_rows(client, name, session_key=number) for name in TABLES}
     if not raw["laps"]:
         raise OpenF1Error(f"no laps for {session_key}")
     return build_entities(session_key, raw)
@@ -84,7 +84,7 @@ def fetch_entities(
 
 def build_entities(session_key: str, raw: dict[str, Rows]) -> dict[str, pd.DataFrame]:
     """Turn raw OpenF1 rows into the archive tables."""
-    zero = _times(pd.DataFrame(raw["laps"])["date_start"]).min()
+    zero = to_times(pd.DataFrame(raw["laps"])["date_start"]).min()
     laps = _build_laps(session_key, raw, zero)
     return {
         "laps": laps,
@@ -96,7 +96,7 @@ def build_entities(session_key: str, raw: dict[str, Rows]) -> dict[str, pd.DataF
     }
 
 
-def _get(client: httpx.Client, path: str, **params: Any) -> Rows:
+def get_rows(client: httpx.Client, path: str, **params: Any) -> Rows:
     """Read one table and wait when the free request limit is reached."""
     for _ in range(MAX_TRIES):
         time.sleep(REQUEST_GAP_S)
@@ -110,10 +110,10 @@ def _get(client: httpx.Client, path: str, **params: Any) -> Rows:
     raise OpenF1Error(f"request limit reached on {path}")
 
 
-def _find_session(
+def find_session(
     client: httpx.Client, year: int, code: str, started_at: pd.Timestamp
 ) -> int:
-    rows = _get(client, "sessions", year=year, session_name=SESSION_NAMES[code])
+    rows = get_rows(client, "sessions", year=year, session_name=SESSION_NAMES[code])
     if not rows:
         raise OpenF1Error(f"no {code} sessions in {year}")
     wanted = pd.Timestamp(started_at)
@@ -128,7 +128,7 @@ def _find_session(
     return best
 
 
-def _times(values: pd.Series) -> pd.Series:
+def to_times(values: pd.Series) -> pd.Series:
     return pd.to_datetime(values, utc=True, format="ISO8601")
 
 
@@ -145,7 +145,7 @@ def _build_laps(
     session_key: str, raw: dict[str, Rows], zero: pd.Timestamp
 ) -> pd.DataFrame:
     laps = pd.DataFrame(raw["laps"]).dropna(subset=["date_start"])
-    laps["start"] = _times(laps["date_start"])
+    laps["start"] = to_times(laps["date_start"])
     laps = laps.sort_values(["driver_number", "lap_number"], ignore_index=True)
     laps = _add_tyres(laps, raw["stints"])
     laps = _add_pits(laps, raw["pit"], zero)
@@ -220,7 +220,7 @@ def _positions(laps: pd.DataFrame, rows: Rows) -> pd.Series:
     if not rows:
         return empty
     known = pd.DataFrame(rows)[["driver_number", "date", "position"]]
-    known["at"] = _times(known["date"])
+    known["at"] = to_times(known["date"])
     seconds = pd.to_numeric(laps["lap_duration"], errors="coerce").fillna(0)
     ends = pd.DataFrame(
         {
@@ -282,7 +282,7 @@ def _build_weather(session_key: str, rows: Rows, zero: pd.Timestamp) -> pd.DataF
     return pd.DataFrame(
         {
             "session_key": session_key,
-            "t_ms": _ms_since(_times(data["date"]), zero),
+            "t_ms": _ms_since(to_times(data["date"]), zero),
             "air_temp_c": data["air_temperature"].astype(float),
             "track_temp_c": data["track_temperature"].astype(float),
             "humidity_pct": data["humidity"].astype(float),
@@ -300,7 +300,7 @@ def _build_race_control(session_key: str, rows: Rows) -> pd.DataFrame:
     return pd.DataFrame(
         {
             "session_key": session_key,
-            "time_utc": _times(data["date"]).dt.tz_localize(None),
+            "time_utc": to_times(data["date"]).dt.tz_localize(None),
             "lap": data["lap_number"].astype("Int64"),
             "category": data["category"].astype(str),
             "flag": data["flag"].astype(str),

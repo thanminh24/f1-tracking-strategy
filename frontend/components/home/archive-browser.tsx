@@ -13,8 +13,8 @@ const ALL_YEARS = Array.from({ length: CURRENT_YEAR - 2017 }, (_, i) => CURRENT_
 // FastF1 uses long names; map to compact display labels and safe session key suffixes
 const SESSION_ABBR: Record<string, string> = {
   "Practice 1": "FP1", "Practice 2": "FP2", "Practice 3": "FP3",
-  "Sprint Qualifying": "SQ", "Sprint Shootout": "SQ",
-  "Sprint Race": "SR", "Sprint": "SR",
+  "Sprint Qualifying": "SQ", "Sprint Shootout": "SS",
+  "Sprint Race": "S", "Sprint": "S",
   "Qualifying": "Q", "Race": "R",
 };
 function abbr(name: string): string {
@@ -29,6 +29,7 @@ interface Props {
 export function ArchiveBrowser({ initialYear }: Props) {
   const router = useRouter();
   const [year, setYear] = useState<number>(initialYear ?? CURRENT_YEAR);
+  const [picked, setPicked] = useState(initialYear != null);
   const [events, setEvents] = useState<CalendarEvent[]>([]);
   const [loadingYear, setLoadingYear] = useState(false);
   const [ensuringKey, setEnsuringKey] = useState<string | null>(null);
@@ -44,7 +45,10 @@ export function ArchiveBrowser({ initialYear }: Props) {
         return api.calendar(year);
       })
       .then((evs) => {
-        if (!cancelled && evs) setEvents(evs);
+        if (cancelled || !evs) return;
+        // Before the first race of a season, open the season that has races.
+        if (!picked && evs.length === 0 && year === CURRENT_YEAR) setYear(year - 1);
+        else setEvents(evs);
       })
       .catch(() => {
         if (!cancelled) setEvents([]);
@@ -53,7 +57,7 @@ export function ArchiveBrowser({ initialYear }: Props) {
         if (!cancelled) setLoadingYear(false);
       });
     return () => { cancelled = true; };
-  }, [year]);
+  }, [year, picked]);
 
   async function handleSessionClick(sessionKey: string) {
     if (ensuringKey) return;
@@ -75,7 +79,7 @@ export function ArchiveBrowser({ initialYear }: Props) {
         {ALL_YEARS.map((y) => (
           <button
             key={y}
-            onClick={() => setYear(y)}
+            onClick={() => { setPicked(true); setYear(y); }}
             disabled={loadingYear}
             className={`px-3 py-1 rounded text-sm font-semibold transition-colors disabled:opacity-50 ${
               y === year
