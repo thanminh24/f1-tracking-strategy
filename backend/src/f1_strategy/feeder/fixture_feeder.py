@@ -49,6 +49,12 @@ def _driver_list() -> dict[str, dict]:
     }
 
 
+def _format_lap(lap_ms: int) -> str:
+    """Return a lap time the way the timing screens show it, such as 1:31.173."""
+    minutes, rest_ms = divmod(lap_ms, 60_000)
+    return f"{minutes}:{rest_ms / 1000:06.3f}"
+
+
 class FixtureFeeder:
     is_live: bool = False
 
@@ -145,8 +151,8 @@ class FixtureFeeder:
                 "NumberOfLaps": leader_lap,
                 "GapToLeader": "Leader" if index == 1 else f"+{gap:.3f}",
                 "IntervalToPositionAhead": {"Value": None if index == 1 else f"+{interval:.3f}"},
-                "LastLapTime": {"Value": f"1:{(last_lap_ms / 1000):06.3f}"[-8:]},
-                "BestLapTime": {"Value": f"1:{(best_lap_ms / 1000):06.3f}"[-8:]},
+                "LastLapTime": {"Value": _format_lap(last_lap_ms)},
+                "BestLapTime": {"Value": _format_lap(best_lap_ms)},
                 "Sectors": {
                     "0": {"Segments": {"0": {"Status": 2049}, "1": {"Status": 2049}}},
                     "1": {"Segments": {

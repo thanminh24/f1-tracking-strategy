@@ -48,3 +48,14 @@ async def test_fixture_get_or_create_without_explicit_set_source():
     assert session.feeder.status()["source"] == "fixture"
     if session.pump_task is not None:
         session.pump_task.cancel()
+
+
+@pytest.mark.asyncio
+async def test_lap_times_are_shown_in_minutes_and_seconds():
+    """The text on the timing board matches the lap time in milliseconds."""
+    state = await anext(FixtureFeeder("fixture").ticks())
+    car = state.cars[0]
+    shown = state.live_timing[car.car_id]["LastLapTime"]["Value"]
+    minutes, seconds = shown.split(":")
+    assert float(seconds) < 60
+    assert round((int(minutes) * 60 + float(seconds)) * 1000) == car.last_lap_ms
